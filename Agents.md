@@ -186,3 +186,5 @@ bytes       payload (optional, exactly header["size"] bytes)
 * *File writes failing*: confirm destination directories are writable and that path resolution produced the expected absolute path.
 * *EXEC quoting issues*: prefer `cmd` as a JSON list when arguments contain spaces or special characters.
 * *Windows paths*: remember to escape backslashes when embedding via `-ldflags` (e.g., `C:\\Hydrangea`).
+
+One of the cool feature of the agent is the `--test-connection` flag that allows you to test if a beacon is able to reach it's server. Could be nice if you need to troubleshoot a beacon refusing to connect to the server.
