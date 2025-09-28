@@ -34,17 +34,6 @@ All communication uses **length‑prefixed JSON headers with an optional binary 
   * **Go agent builder** (`build-client`) to compile cross‑platform Go clients and embed server defaults.
   * Pretty TUI rendering (tables, tags, banners) and a minimal server starter (`--start-srv`).
 
-#### Supported admin actions (summary)
-
-* `clients` — list connected client IDs.
-* `ping --client <id>` — send a heartbeat to a client.
-* `list --client <id> [--path <p>] [--wait] [--timeout <s>]` — request directory listing (optionally wait and render).
-* `pull --client <id> --src <client_path> --dest <server_path>` — have the client send a file to the server.
-* `push --client <id> --src <local_path> --dest <client_path>` — send a local file to the client.
-* `exec --client <id> --command "<str|json list>" [--shell] [--cwd <p>] [--timeout <s>]` — run a process on the client and return `rc/stdout/stderr`.
-* `session --client <id> [--timeout <s>]` — fetch host/session details from the client.
-* `server-status` (REPL or classic) — get server health snapshot (status, connected agent count, recent logs).
-
 ### 2.2 Server
 
 * Listens on one or more TCP ports; accepts both **REGISTER** (clients) and **ADMIN** (controller) initial frames on the same sockets.
@@ -58,15 +47,6 @@ All communication uses **length‑prefixed JSON headers with an optional binary 
 ### 2.3 Client (Go agent)
 
 * On start, dials the server, sends a `REGISTER` frame with its `client_id` and shared token, then enters a loop reading orders.
-* Supported orders and behaviors:
-
-  * `PING` → reply `PONG`.
-  * `LIST_DIR {path, req_id?}` → enumerate entries (name/dir/size/mtime) and send `RESULT_LIST_DIR` with a JSON payload.
-  * `PULL_FILE {src_path, save_as}` → read file bytes and send a `FILE` frame with a SHA‑256 digest in the header.
-  * `PUSH_FILE {dest_path, src_name} + payload` → write the received bytes to the destination path and log success.
-  * `EXEC {cmd, shell, cwd, timeout, req_id}` → run a process (either via shell for string commands or as tokenized argv for JSON lists). Capture stdout/stderr and return `RESULT_EXEC` with `rc` and output.
-  * `SESSION_INFO {req_id}` → return platform/user/pid/cwd/hostname/runtime information in `RESULT_SESSION_INFO`.
-* **Path resolution policy:** absolute client paths are honored; relative paths resolve against a configurable *root base*. This allows safe, predictable use of `./` paths while still enabling full‑system operations when an absolute path is explicitly used.
 
 ---
 
@@ -86,28 +66,6 @@ bytes       payload (optional; exactly header["size"] bytes)
 ### 3.2 Correlation with `req_id`
 
 Orders that expect a direct response include a unique `req_id`. The client copies that value into the corresponding `RESULT_*` header. The server uses it to resolve the awaiting future for the originating admin connection.
-
-### 3.3 Order & response catalog
-
-**Server → Client (orders)**
-
-* `PING`
-* `LIST_DIR {path, req_id?}`
-* `PULL_FILE {src_path, save_as}`
-* `PUSH_FILE {dest_path, src_name} + payload`
-* `EXEC {cmd, shell, cwd, timeout, req_id}`
-* `SESSION_INFO {req_id}`
-
-**Client → Server (responses / events)**
-
-* `PONG`
-* `RESULT_LIST_DIR {path, entries_count, req_id?} + payload(JSON array)`
-* `FILE {src_path, save_as, sha256} + payload(bytes)`
-* `RESULT_EXEC {rc, req_id} + payload(JSON: {rc, stdout, stderr})`
-* `RESULT_SESSION_INFO {req_id} + payload(JSON)`
-* `LOG {message}`
-
----
 
 ## 4) Storage & Paths
 
@@ -148,15 +106,6 @@ At runtime, the client still accepts flags (`--server`, `--port`, `--auth-token`
   * `status` (running),
   * `connected_agents` count,
   * a tail of `recent_logs` rendered in the TUI.
-
----
-
-## 7) Security Posture & Recommendations
-
-* **Auth**: a single shared token across controller/server/clients — rotate and keep secret.
-* **Transport**: plain TCP by default; for production‑like environments, front with TLS (or mTLS) at the socket or proxy layer.
-* **Least privilege**: run clients with minimal rights; avoid public exposure of server ports; firewall appropriately.
-* **Data handling**: current file transfers are buffered in memory; consider chunked/streaming extensions before moving very large files.
 
 ---
 
