@@ -1,6 +1,6 @@
-# Hydrangea C2 — Agents (Go & Python)
+# Hydrangea C2 — Agents (Go)
 
-> This page explains how Hydrangea agents are built (Go and Python), how to embed server defaults, cross‑compile, and how the agents behave on the wire once connected. It assumes you’ve read the Architecture page.
+> This page explains how Hydrangea agents are built, how to embed server defaults, cross‑compile, and how the agents behave on the wire once connected. It assumes you’ve read the Architecture page.
 
 ---
 
@@ -16,6 +16,8 @@ Supported orders:
 * `PUSH_FILE {dest_path, src_name} + payload` → writes bytes to disk and logs a message.
 * `EXEC {cmd, shell, cwd, timeout, req_id}` → runs a process and returns `{rc, stdout, stderr}`.
 * `SESSION_INFO {req_id}` → returns platform/user/host/runtime info.
+* `REVERSE_SHELL {target}` → starts a reverse shell to the provided target.
+* `PORT_FORWARD {args}` → starts the Ligolo agent with the provided argument list.
 
 **Path policy:** absolute paths are always honored. Relative paths are resolved against a configurable *root base* (runtime flag or compile‑time default).
 
@@ -89,10 +91,6 @@ go build -trimpath ^
 The controller allows you to build directly the agent : 
 
 ```bash
-# CLI
-python Hydrangea-ctl.py --port 9000 --auth-token supersecret \
-  build-client --server-host 127.0.0.1 --server-port 9000 --build-auth-token supersecret
-
 # REPL
 >> build-client --server-host 127.0.0.1 --server-port 9000 --build-auth-token supersecret
 ```
@@ -101,53 +99,16 @@ The wrapper sets `GOOS/GOARCH/CGO_ENABLED=0`, injects the `-X main.Default*` fla
 
 ---
 
-## 3) Building the Python Agent
+## 3) Deep Dive — Agent Behavior & Frames
 
-The Python agent (`client.py`) can be run directly with CPython or packaged into a standalone executable.
-
-### 3.1 Run directly (recommended for development)
-
-```bash
-python3 client.py \
-  --server 10.0.0.5 --port 9000 \
-  --client-id lab-desktop \
-  --auth-token REPLACE_ME \
-  --root .
-```
-
-**Project layout tip:** the client imports the project’s `common` helpers. Ensure your `PYTHONPATH` includes the repo root (or keep the `server/common.py` package layout). Example:
-
-```bash
-export PYTHONPATH=.
-python3 client.py ...
-```
-
-### 3.2 Package as a single binary (optional)
-
-Using \[PyInstaller], you can build a self‑contained executable:
-
-```bash
-pip install pyinstaller
-pyinstaller --onefile --name hydrangea-client-py \
-  --paths . \
-  client.py
-```
-
-* On Windows, the output is `dist/hydrangea-client-py.exe`; on Unix, `dist/hydrangea-client-py`.
-* Adjust `--paths` or package layout so that the `common` module is importable at runtime.
-
----
-
-## 4) Deep Dive — Agent Behavior & Frames
-
-### 4.1 Startup & Registration
+### 3.1 Startup & Registration
 
 1. Parse flags (or use embedded defaults for Go).
 2. Establish a TCP connection to the server (`host:port`).
 3. Send a `REGISTER` frame with `{client_id, token}`.
 4. Expect a `REGISTERED` frame; otherwise exit with an error.
 
-### 4.2 Frame protocol (shared by both agents)
+### 3.2 Frame protocol (shared by both agents)
 
 ```
 uint32_be   header_len
@@ -158,7 +119,7 @@ bytes       payload (optional, exactly header["size"] bytes)
 * Each frame has a `type` field (`PING`, `EXEC`, `FILE`, etc.).
 * For request/response flows, orders carry a `req_id` that the agent echoes in the `RESULT_*` frame so the server can correlate.
 
-### 4.3 Orders & Handlers
+### 3.3 Orders & Handlers
 
 **PING → PONG**
 
@@ -192,7 +153,7 @@ bytes       payload (optional, exactly header["size"] bytes)
 
 * Returns platform/system/version, machine/arch, current user, PID, cwd, hostname, root base, and executable path.
 
-### 4.4 Path Resolution Policy
+### 3.4 Path Resolution Policy
 
 * **Absolute** paths: always allowed and resolved to real paths.
 * **Relative** paths: resolved against the agent’s *root base*:
@@ -200,20 +161,13 @@ bytes       payload (optional, exactly header["size"] bytes)
   * Go: `--root` flag or embedded `DefaultRootBase`.
   * Python: `--root` flag (defaults to `.`). `..` segments are permitted; the intent is operability rather than chroot‑style confinement.
 
-### 4.5 Language‑specific Behavior Notes
+### 3.5 Language‑specific Behavior Notes
 
 * **Go agent**
 
   * Embeds defaults via `-ldflags -X`. If `DefaultClientID` is empty, it falls back to the machine hostname.
   * Exit code on timeout is reported as `rc = -1` and `stderr` includes `timeout`.
   * Windows vs. Unix shell wrappers are handled automatically for `shell=true`.
-
-* **Python agent**
-
-  * Uses `asyncio` for non‑blocking I/O and process execution.
-  * On timeout, returns `rc = null` and `stderr = "timeout"`.
-  * Logs disconnections and handler errors at INFO/ERROR levels.
-
 ---
 
 ## 5) Operational Guidance
