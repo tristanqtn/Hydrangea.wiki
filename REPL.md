@@ -1,172 +1,274 @@
 # Hydrangea Controller REPL – Command Reference
 
-The REPL provides an **interactive shell** (`>>`) to manage clients and the server.
-Commands can either **target a specific client explicitly** (`--client`) or **use the active context** set by `use`.
+---
+
+## use
+
+Set the active client context for subsequent commands.
+If no `--client` is provided on other commands, this one will be used.
+
+**Arguments**
+
+* `client` – Client ID to activate.
+
+**Examples**
+
+```bash
+>> use laptop1
+>> list --path /var/log
+```
 
 ---
 
-## Context Commands
-
-### `use <client>`
-
-Set the active client context.
-All subsequent commands without `--client` will use this client.
-
-* **client** – Client ID to activate.
-
----
-
-### `unuse [client]`
+## unuse
 
 Clear the active client.
-If an ID is given, it only clears if it matches the current one.
+If a client ID is given, it only clears if it matches the current one.
 
-* **client** (optional) – Client ID that must match the current context.
+**Arguments**
+
+* `client` (optional) – ID to unuse.
+
+**Examples**
+
+```bash
+>> unuse
+>> unuse laptop1
+```
 
 ---
 
-## Client Management
-
-### `clients`
+## clients
 
 List all currently connected clients.
 
----
+**Examples**
 
-### `ping [--client <id>]`
-
-Send a ping to a client. Client replies with a `PONG` (server doesn’t wait by default).
-
-* **--client** (optional) – Target client ID. Uses active context if omitted.
+```bash
+>> clients
+```
 
 ---
 
-## Filesystem Operations
+## ping
 
-### `list [--client <id>] [--path <p>] [--wait] [--timeout <sec>]`
+Send a ping to a client.
+
+**Arguments**
+
+* `--client <id>` (optional) – Target client. Uses context if omitted.
+
+**Examples**
+
+```bash
+>> ping --client laptop1
+>> use laptop1
+>> ping
+```
+
+---
+
+## list
 
 List a directory on the client.
 
-* **--path** – Path to list (default `.`).
-* **--wait** – Wait for the result and display immediately.
-* **--timeout** – Seconds to wait when `--wait` (default: 10).
+**Arguments**
+
+* `--client <id>` (optional)
+* `--path <p>` (default: `.`)
+* `--wait` – Wait for result and display
+* `--timeout <sec>` – When using `--wait` (default: 10)
+
+**Examples**
+
+```bash
+>> list --client laptop1 --path /etc
+>> list --wait --path /var/log
+```
 
 ---
 
-### `pull --src <path> --dest <path> [--client <id>]`
+## pull
 
-Pull a file **from the client** to the server.
+Pull a file from the client to the server.
 
-* **--src** – Source path on the client.
-* **--dest** – Destination path on the server.
+**Arguments**
 
-  * If absolute → written exactly there.
-  * If relative → stored under `server_storage/<client_id>/`.
-* **--client** (optional).
+* `--client <id>` (optional)
+* `--src <path>` – File on the client
+* `--dest <path>` – Save path on the server
 
----
+**Examples**
 
-### `push --src <path> --dest <path> [--client <id>]`
-
-Push a file **from the controller machine** to a client.
-
-* **--src** – Local path (controller-side).
-* **--dest** – Destination path on the client.
-* **--client** (optional).
+```bash
+>> pull --client laptop1 --src /etc/hosts --dest ./hosts.copy
+```
 
 ---
 
-## Remote Execution
+## push
 
-### `exec --command <cmd> [--client <id>] [--shell] [--cwd <dir>] [--timeout <sec>]`
+Push a local file from the controller to a client.
+
+**Arguments**
+
+* `--client <id>` (optional)
+* `--src <path>` – Local file on controller
+* `--dest <path>` – Destination path on client
+
+**Examples**
+
+```bash
+>> push --client laptop1 --src ./script.sh --dest /tmp/script.sh
+```
+
+---
+
+## exec
 
 Execute a system command on the client.
 
-* **--command** – Command string, or JSON list (`'["ls","-la"]'`).
-* **--shell** – Run through a shell instead of direct exec.
-* **--cwd** – Working directory on the client.
-* **--timeout** – Max wait for result (default: 30s).
-* **--client** (optional).
+**Arguments**
 
-Returns `rc`, `stdout`, and `stderr`.
+* `--client <id>` (optional)
+* `--command <cmd>` – String or JSON list
+* `--shell` – Run via shell
+* `--cwd <dir>` – Working directory
+* `--timeout <sec>` – Default: 30
 
----
+**Examples**
 
-## Session Info
-
-### `session [--client <id>] [--timeout <sec>]`
-
-Fetch system/session information from the client.
-
-Includes: OS, release, machine, Python version, PID, user, cwd, hostname, and root base.
+```bash
+>> exec --client laptop1 --command "uname -a" --shell
+>> exec --command '["ls","-la"]'
+```
 
 ---
 
-## Build Utilities
+## session
 
-### `build-client [options]`
+Fetch system/session information from a client.
 
-Compile Go clients from `./client/go` with hard-coded server details.
+**Arguments**
 
-Options:
+* `--client <id>` (optional)
+* `--timeout <sec>` (default: 1)
 
-* **--server-host** – Server hostname/IP.
-* **--server-port** – Server port.
-* **--build-auth-token** – Auth token to embed.
-* **--client-id** – Default client ID.
-* **--out** – Output directory (default: `./dist`).
-* **--os** – Target OS (`linux`, `windows`). Repeatable.
-* **--arch** – Target arch (`amd64`, `arm64`; default `amd64`).
+**Examples**
 
----
-
-## Server Status
-
-### `server-status`
-
-Check the health status of the server.
+```bash
+>> session --client laptop1
+>> session
+```
 
 ---
 
-## Reverse Shells
+## build-client
 
-### `reverse-shell <controller_addr> [--client <id>]`
+Compile Go clients with server details embedded.
 
-Request the client to start a reverse shell back to the controller.
+**Arguments**
 
-* **controller_addr** – `host:port` of the controller.
-* **--client** (optional).
+* `--server-host <host>`
+* `--server-port <port>`
+* `--build-auth-token <token>`
+* `--client-id <id>`
+* `--out <dir>` – Default: `./dist`
+* `--os <linux|windows>` (repeatable)
+* `--arch <amd64|arm64>` – Default: amd64
 
----
+**Examples**
 
-## Port Forwarding
-
-### `port-forward --ligolo-path <path> --connect-args "<args>" [--client <id>]`
-
-Upload and run the **Ligolo agent** on a client to enable port forwarding.
-
-* **--ligolo-path** – Path to the Ligolo binary.
-* **--connect-args** – Args for Ligolo `--connect` (e.g., `127.0.0.1:1000 -slefcert`).
-* **--client** (optional).
-
----
-
-## Local Execution
-
-### `local <command>`
-
-Run a local command on the controller host (not on a client).
+```bash
+>> build-client --server-host 10.0.0.1 --server-port 9000 \
+   --build-auth-token secret --os linux --os windows
+```
 
 ---
 
-## Meta Commands
+## server-status
 
-### `help [command]`
+Check the server’s health.
 
-Show help for all commands, or for a specific one.
+**Examples**
+
+```bash
+>> server-status
+```
 
 ---
 
-### `quit` / `exit`
+## reverse-shell
+
+Start a reverse shell from a client back to the controller.
+
+**Arguments**
+
+* `controller_addr <host:port>`
+* `--client <id>` (optional)
+
+**Examples**
+
+```bash
+>> reverse-shell 127.0.0.1:4444 --client laptop1
+```
+
+---
+
+## port-forward
+
+Upload and run a Ligolo agent for port forwarding.
+
+**Arguments**
+
+* `--ligolo-path <path>` – Path to Ligolo binary
+* `--connect-args "<args>"` – Passed to `--connect`
+* `--client <id>` (optional)
+
+**Examples**
+
+```bash
+>> port-forward --ligolo-path ./ligolo --connect-args "127.0.0.1:1000 -slefcert" --client laptop1
+```
+
+---
+
+## local
+
+Run a local shell command on the controller machine.
+
+**Arguments**
+
+* `local_command` – The command to run
+
+**Examples**
+
+```bash
+>> local ls -la
+```
+
+---
+
+## help
+
+Show help for all commands or a specific one.
+
+**Examples**
+
+```bash
+>> help
+>> help exec
+```
+
+---
+
+## quit / exit
 
 Exit the REPL console.
+
+**Examples**
+
+```bash
+>> quit
+>> exit
+```
