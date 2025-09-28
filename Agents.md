@@ -170,7 +170,7 @@ bytes       payload (optional, exactly header["size"] bytes)
   * Windows vs. Unix shell wrappers are handled automatically for `shell=true`.
 ---
 
-## 5) Operational Guidance
+## 4) Operational Guidance
 
 * **Auth token** must match the server’s expectation; rotate regularly.
 * **Networking**: run agents only on hosts and networks you control. Avoid exposing server ports publicly.
@@ -179,7 +179,7 @@ bytes       payload (optional, exactly header["size"] bytes)
 
 ---
 
-## 6) Troubleshooting
+## 5) Troubleshooting
 
 * *Registration failed*: verify host/port reachability and token; check server logs.
 * *Header/JSON errors*: ensure the agent and server speak the same frame protocol.
