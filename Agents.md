@@ -189,12 +189,53 @@ The `-debug` flag allows you to print the values stored in the binary for :
 - Client ID
 - Auth token
 - Root file path
+
 #### Persistence
 
 The beacon can also setup some active persistence for you. This can be done either on a Linux based device or Windows. It leverages the following methods : 
 - Services : creates a service base on the beacon binary and has a restart on error policy.
 - Scheduled Task : creates a startup task so the beacon start each time the device boots.
 The persistence injection always tries for service then schedule task.  
+
+#### Agent Sneaky Execution
+
+Unix: 
+
+```bash
+nohup ./hydrangea-client-linux-amd64 --port 9000 --root "$HOME" --client-id merde \
+  > /tmp/hydrangea.log 2>&1 & disown
+
+setsid -f ./hydrangea-client-linux-amd64 --port 9000 --root "$HOME" --client-id merde \
+  > /tmp/hydrangea.log 2>&1
+
+# Handy checks
+pgrep -fl hydrangea-client-linux-amd64
+tail -f /tmp/hydrangea.log
+
+# Stop it
+pkill -f hydrangea-client-linux-amd64
+```
+
+Windows: 
+
+```cmd
+# CMD
+set EXE=C:\path\to\hydrangea-client-windows-amd64.exe
+set ARGS=--port 9000 --root "%USERPROFILE%" --client-id merde
+
+start "" /min "%EXE%" %ARGS%
+
+# PowerShell
+Start-Process "C:\path\to\hydrangea-client-windows-amd64.exe" `
+  -ArgumentList '--port 9000 --root "$HOME" --client-id merde' `
+  -WindowStyle Hidden
+
+# Handy checks
+tasklist | findstr /i hydrangea
+
+# Stop it
+taskkill /IM hydrangea-client-windows-amd64.exe /F
+```
 
 ---
 
