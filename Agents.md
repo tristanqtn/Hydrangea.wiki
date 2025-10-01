@@ -179,7 +179,26 @@ bytes       payload (optional, exactly header["size"] bytes)
 
 ---
 
-## 5) Troubleshooting
+## 5) Misc Features
+
+#### Debug
+
+The `-debug` flag allows you to print the values stored in the binary for :
+- Server IP
+- Server Port
+- Client ID
+- Auth token
+- Root file path
+#### Persistence
+
+The beacon can also setup some active persistence for you. This can be done either on a Linux based device or Windows. It leverages the following methods : 
+- Services : creates a service base on the beacon binary and has a restart on error policy.
+- Scheduled Task : creates a startup task so the beacon start each time the device boots.
+The persistence injection always tries for service then schedule task.  
+
+---
+
+## 6) Troubleshooting
 
 * *Registration failed*: verify host/port reachability and token; check server logs.
 * *Header/JSON errors*: ensure the agent and server speak the same frame protocol.
