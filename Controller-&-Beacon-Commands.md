@@ -272,3 +272,25 @@ Exit the REPL console.
 >> quit
 >> exit
 ```
+
+# Hydrangea Beacon – Command Reference
+
+---
+
+## connect
+
+This 
+
+---
+
+## debug
+
+---
+
+## test-onnection
+
+---
+
+## persist
+
+---
