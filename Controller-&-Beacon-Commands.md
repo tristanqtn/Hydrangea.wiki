@@ -279,7 +279,20 @@ Exit the REPL console.
 
 ## connect
 
-This 
+Default function of Hydrangea beacon. Attempts to connect to the server with the provided information given during beacon build. Those parameters can be partially or completly overwritten with flags : 
+
+**Examples**
+
+```bash
+# connection loop with build parameters
+$ ./hydrangea-beacon 
+
+# connection loop with partially overwritten parameters
+$ ./hydrangea-beacon --auth-token NewAuthToken123 -port 8888
+
+# connection loop with build parameters
+$ ./hydrangea-beacon --auth-token NewAuthToken123 -port 8888
+```
 
 ---
 
