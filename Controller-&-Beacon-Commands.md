@@ -360,3 +360,15 @@ $ ./hydrangea-beacon -persist
 $ ./hydrangea-beacon -auth-token NewAuthToken123 -port 8888 -persist
 ```
 ---
+
+## device-info
+
+Gathers for you the important information you might need on the beaconed device. Most of them can be gather from the CTL with command `session` and `exec`, but this one speeds up the process.
+
+**Examples**
+
+```bash
+# Gather information
+$ ./hydrangea-beacon -device-info
+```
+---
