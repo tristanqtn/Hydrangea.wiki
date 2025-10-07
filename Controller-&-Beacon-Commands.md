@@ -343,7 +343,7 @@ $ ./hydrangea-beacon -test-connection
 
 # Test connection with partially overwritten parameters
 $ ./hydrangea-beacon -auth-token NewAuthToken123 -port 8888 -test-connection
-
+```
 ---
 
 ## persist
@@ -358,5 +358,5 @@ $ ./hydrangea-beacon -persist
 
 # Persist with partially overwritten parameters
 $ ./hydrangea-beacon -auth-token NewAuthToken123 -port 8888 -persist
-
+```
 ---
