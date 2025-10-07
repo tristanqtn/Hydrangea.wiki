@@ -275,11 +275,32 @@ Exit the REPL console.
 
 # Hydrangea Beacon – Command Reference
 
+```
+./hydrangea-client-linux-amd64 -h
+Usage of ./hydrangea-client-linux-amd64:
+  -auth-token string
+        Auth token (default "secret")
+  -client-id string
+        Client ID (default: hostname) (default "default")
+  -debug
+        Print debug info and exit
+  -persist
+        Schedule persistence on the system (requires appropriate permissions)
+  -port int
+        Server port (default 9000)
+  -root string
+        Base directory for relative paths (default ".")
+  -server string
+        Server IP/host (default "127.0.0.1")
+  -test-connection
+        Test connection to server and exit
+```
+
 ---
 
 ## connect
 
-Default function of Hydrangea beacon. Attempts to connect to the server with the provided information given during beacon build. Those parameters can be partially or completly overwritten with flags : 
+Default function of Hydrangea beacon. Attempts to connect to the server with the provided information given during beacon build. Those parameters can be partially or completly overwritten with flags.
 
 **Examples**
 
@@ -288,22 +309,54 @@ Default function of Hydrangea beacon. Attempts to connect to the server with the
 $ ./hydrangea-beacon 
 
 # connection loop with partially overwritten parameters
-$ ./hydrangea-beacon --auth-token NewAuthToken123 -port 8888
-
-# connection loop with build parameters
-$ ./hydrangea-beacon --auth-token NewAuthToken123 -port 8888
+$ ./hydrangea-beacon -auth-token NewAuthToken123 -port 8888
 ```
 
 ---
 
 ## debug
 
+Print the current connection configuration of the beacon.
+
+**Examples**
+
+```bash
+$ ./hydrangea-beacon -debug
+Server: 127.0.0.1
+Port: 9000
+Auth Token: secret
+Client ID: default
+Root: .
+```
+
 ---
 
-## test-onnection
+## test-connection
+
+Attempts to connect to the server but disconnect directly after. This is only to see if server is reachable. Works just like the normal connection behavior.
+
+**Examples**
+
+```bash
+# Test connection with build parameters
+$ ./hydrangea-beacon -test-connection
+
+# Test connection with partially overwritten parameters
+$ ./hydrangea-beacon -auth-token NewAuthToken123 -port 8888 -test-connection
 
 ---
 
 ## persist
+
+Installs system persistence on the current device. The parameters given to the persistence system can also be overwritten.
+
+**Examples**
+
+```bash
+# Persist with build parameters
+$ ./hydrangea-beacon -persist
+
+# Persist with partially overwritten parameters
+$ ./hydrangea-beacon -auth-token NewAuthToken123 -port 8888 -persist
 
 ---
