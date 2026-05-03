@@ -1,5 +1,3 @@
-# Installation & Deployment
-
 ## Requirements
 
 | Component | Requirement |
