@@ -38,8 +38,8 @@ All communication uses **length‑prefixed JSON headers with an optional binary 
 * Verifies a shared **auth token**. Unauthenticated peers receive an error and are dropped.
 * Tracks connected clients (by `client_id`) and maintains, per client, a queue of outbound orders and a `pending` map for requests awaiting replies (keyed by `req_id`).
 * On client disconnect, all pending futures waiting for that client are **immediately cancelled** so admin callers receive `CancelledError` instead of waiting for a full timeout.
-* For actions that **don't** require an immediate response (e.g., `list` without `--wait`, `push`, `pull`), the server **queues** the order to the client and immediately acknowledges to the controller as `QUEUED`.
-* For actions that **do** require a response (`list --wait`, `exec`, `session`), the server creates a future, tags the outgoing order with a unique `req_id`, and waits for a matching `RESULT_*` frame from the client before replying back to the controller.
+* For actions that **don't** require an immediate response (e.g., `list --no-wait`, `push`, `pull`), the server **queues** the order to the client and immediately acknowledges to the controller as `QUEUED`.
+* For actions that **do** require a response (`list` (default), `exec`, `session`), the server creates a future, tags the outgoing order with a unique `req_id`, and waits for a matching `RESULT_*` frame from the client before replying back to the controller.
 * **File storage:** when clients send a `FILE` frame, the server writes the payload either to an **absolute path** (verbatim) or, if the name is relative, under `server_storage/<client_id>/`, using strict `safe_join()` protection to avoid traversal.
 * **TLS:** optional. Start with `--tls-auto` (generates a self-signed RSA-2048 cert via `openssl`) or `--tls-cert`/`--tls-key`. The server prints the cert's SHA-256 fingerprint at startup — copy it to the controller's `--tls-fingerprint` flag and bake it into agents via `--build-tls-fingerprint`.
 * **Health/Logging:** logs to console and `hydrangea_server.log`; keeps a 100-entry in-memory buffer exposed via the `server-status` admin action (displays last 10 entries).
@@ -119,13 +119,15 @@ At runtime, the client accepts flags (`--server`, `--port`, `--auth-token`, `--c
 
 ## 7) Typical Flows (sequence diagrams)
 
-### 7.1 `list --wait` flow
+### 7.1 `list` flow (default — waits for result)
 
 ```
-Controller → Server: ADMIN {action:"list", target_id, path, wait:true, timeout}
+Controller → Server: ADMIN {action:"list", target_id, path, wait:true, timeout:10}
 Server → Client:     LIST_DIR {path, req_id}
 Client → Server:     RESULT_LIST_DIR {req_id, entries_count} + JSON([{name,is_dir,bytes,mtime},...])
 Server → Controller: RESULT_LIST_DIR + JSON(entries)
+
+# With --no-wait: wait:false is sent, server returns QUEUED immediately
 ```
 
 ### 7.2 `pull` flow
