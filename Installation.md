@@ -11,9 +11,9 @@
 
 ---
 
-## A) Server and Controller on **Different** Machines
+## 1) Server and Controller on **Different** Machines
 
-### 1) Start the server on Host A
+### 1.1 Start the server on Host A
 
 Pick your listening ports, storage path, and token.
 
@@ -30,7 +30,7 @@ python server.py --host 0.0.0.0 --ports 9000 9001 \
 * Files sent **from** clients via `pull` land under `./server_storage/<client_id>/` unless you specify an absolute `--dest`.
 * You can run multiple ports; both controller and clients may use any one of them.
 
-### 2) Use the controller from Host B (your operator workstation)
+### 1.2 Use the controller from Host B (your operator workstation)
 
 Point the controller at Host A and one of its ports.
 
@@ -47,7 +47,7 @@ python serverctl.py --host <SERVER_IP_OR_DNS> --port 9000 --auth-token supersecr
 
 > Replace `<SERVER_IP_OR_DNS>` with Host A’s reachable IP/DNS (e.g., `10.0.0.5`).
 
-### 3) Connect a client to the server
+### 1.3 Connect a client to the server
 
 From any machine where you run the Go (or Python) agent, point it at Host A.
 
@@ -69,11 +69,11 @@ Once connected, the controller on Host B will see `laptop1` in `clients` and can
 
 ---
 
-## B) Server and Controller on the **Same** Machine
+## 2) Server and Controller on the **Same** Machine
 
 This is handy for local labs or a single jump box.
 
-### 1) Start the server
+### 2.1 Start the server
 
 ```bash
 # On the same box you’ll run the controller
@@ -84,13 +84,13 @@ python server.py --host 127.0.0.1 --ports 9000 \
 
 > You can still use `0.0.0.0` if remote clients must reach it; for local-only labs `127.0.0.1` is fine.
 
-### 2) Run the controller (talking to localhost)
+### 2.2 Run the controller (talking to localhost)
 
 ```bash
 python serverctl.py --host 127.0.0.1 --port 9000 --auth-token supersecret clients
 ```
 
-### 3) Connect a client
+### 2.3 Connect a client
 
 * **If the client runs on the same box**, just point to `127.0.0.1:9000`.
 * **If the client runs elsewhere**, point it to the server box IP (and ensure the server bind is reachable, e.g., `--host 0.0.0.0` and firewall allows inbound).
