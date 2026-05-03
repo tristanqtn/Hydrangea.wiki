@@ -1,165 +1,199 @@
-# Hydrangea C2 — Architecture
+# Architecture
 
-> This page explains the overall design of Hydrangea C2: the roles of the **Controller**, **Server**, and **Client**, how they speak using a compact **frame protocol**, and how requests/results flow through the system. It also covers TLS, storage, path resolution, logging/health, and the Go client build pipeline.
-
----
-
-## 1) High‑level Overview
-
-```
-[ Controller (Hydrangea‑ctl) ]  <--ADMIN RPC-->  [ Server ]  === orders ===>  [ Client(s) ]
-                                                    ^                          (Go agent)
-                                                    └── results / files  <====
-```
-
-* The **Controller** connects as an *admin* to send actions ("orders") and, for some actions, wait for results.
-* The **Server** listens on one or more TCP ports, authenticates both controller and clients, fans out orders toward the right client, and relays results back when required. It also saves incoming files to disk and exposes a brief health view.
-* The **Client** (Go) registers to the server, waits for orders, executes them on the host, and sends structured results or file bytes back.
-
-All communication uses **length‑prefixed JSON headers with an optional binary payload**. Orders that expect a reply carry a `req_id` so the server can correlate the response to the waiting admin connection. All connections can optionally be **TLS-wrapped** with certificate fingerprint pinning.
+This page covers the internal design of Hydrangea C2: how the three components communicate, how authentication is enforced, how requests and results flow, and how storage is handled.
 
 ---
 
-## 2) Components
+## Components
 
-### 2.1 Controller (Hydrangea‑ctl)
+### Server
 
-* **Interactive REPL** with a *pinned client context* via `use <client_id>`/`unuse` so `--client` can be omitted in subsequent commands.
-* Each REPL command opens a **new short TCP connection** (one connection per command, not a persistent channel), sends a frame with `{type:"ADMIN", token, action:..., ...}`, and (optionally) waits for a reply.
-* **TLS support**: pass `--tls` to connect over TLS. Pass `--tls-fingerprint <SHA-256 hex>` to pin the server cert by its leaf-certificate SHA-256 digest (colons optional); a fingerprint alone implies `--tls`. The controller verifies the fingerprint manually — no CA chain validation.
-* Extras:
-  * **Go agent builder** (`build-client`) to compile cross‑platform Go clients and embed server defaults.
-  * Pretty TUI rendering via `rich` and `prompt_toolkit` (tables, tags, banners, arrow-key history persisted to `~/.hydrangea_history`).
-  * Minimal server starter (`--start-srv`).
+The server is an `asyncio`-based TCP server (`server/server.py`). It is the central relay — it never originates orders on its own; it only routes what the controller sends.
 
-### 2.2 Server
+**Port model.** The server listens on two distinct port types that are strictly separated:
 
-* Listens on one or more TCP ports; accepts both **REGISTER** (clients) and **ADMIN** (controller) initial frames on the same sockets.
-* Verifies a shared **auth token**. Unauthenticated peers receive an error and are dropped.
-* Tracks connected clients (by `client_id`) and maintains, per client, a queue of outbound orders and a `pending` map for requests awaiting replies (keyed by `req_id`).
-* On client disconnect, all pending futures waiting for that client are **immediately cancelled** so admin callers receive `CancelledError` instead of waiting for a full timeout.
-* For actions that **don't** require an immediate response (e.g., `list --no-wait`, `push`, `pull`), the server **queues** the order to the client and immediately acknowledges to the controller as `QUEUED`.
-* For actions that **do** require a response (`list` (default), `exec`, `session`), the server creates a future, tags the outgoing order with a unique `req_id`, and waits for a matching `RESULT_*` frame from the client before replying back to the controller.
-* **File storage:** when clients send a `FILE` frame, the server writes the payload either to an **absolute path** (verbatim) or, if the name is relative, under `server_storage/<client_id>/`, using strict `safe_join()` protection to avoid traversal.
-* **TLS:** optional. Start with `--tls-auto` (generates a self-signed RSA-2048 cert via `openssl`) or `--tls-cert`/`--tls-key`. The server prints the cert's SHA-256 fingerprint at startup — copy it to the controller's `--tls-fingerprint` flag and bake it into agents via `--build-tls-fingerprint`.
-* **Health/Logging:** logs to console and `hydrangea_server.log`; keeps a 100-entry in-memory buffer exposed via the `server-status` admin action (displays last 10 entries).
+- **Admin port** (`--admin-port`) — accepts controller connections only. Any frame arriving here that is not an `ADMIN` type is rejected with `wrong_port`. Authentication is validated against `--admin-token`.
+- **Agent ports** (`--ports`) — accept agent connections only. Any frame arriving here that is not a `REGISTER` type is rejected with `wrong_port`. Authentication is validated against the configured set of agent tokens.
 
-### 2.3 Client (Go agent)
+Both violations are logged. This separation means a misconfigured agent connecting to the admin port, or a controller connecting to an agent port, fails immediately and visibly.
 
-* On start, dials the server (plain TCP or TLS), sends a `REGISTER` frame with its `client_id` and shared token, then enters a loop reading orders.
-* **TLS support:** `--tls` flag enables TLS; `--tls-fingerprint` pins the server cert by SHA-256 (implies `--tls`). Both can be baked in at compile time via `DefaultTLSEnabled` / `DefaultTLSFingerprint` linker variables.
-* Reconnects with jitter on connection failure (2–5 s on error, 1–2 s on clean close).
+**Session lifecycle.** When an agent connects on an agent port, the server creates a `ClientSession` object that holds:
+- The agent's `client_id`, writer socket, originating port, and peer address
+- A `user` and `hostname` field populated automatically via an async `SESSION_INFO` request fired 500 ms after registration
+- A bounded order queue (`asyncio.Queue`, max 256 entries) drained by a dedicated `_pump_orders` task
+- A `last_seen` timestamp updated on every received frame
+
+**Request correlation.** For commands that require a direct result (`exec`, `list`, `session`, `ping`), the server creates an `asyncio.Future` keyed by a UUID `req_id`, injects the `req_id` into the outgoing order, and waits for the agent's corresponding `RESULT_*` frame. The future is resolved immediately when the result arrives, or cancelled if the agent disconnects before responding.
+
+**Keepalive.** The server pings all connected agents every 30 seconds. Any agent that has not produced a frame for 90 seconds is evicted.
+
+**Token scoping.** Agent tokens can be global (accepted on all agent ports) or port-exclusive. When a port has entries in `port_token_map`, only those tokens are accepted on that port — the global set is bypassed. Startup agent ports and the admin port cannot be removed at runtime.
+
+**TLS.** When started with `--tls-auto`, the server generates a self-signed RSA-2048 certificate via `openssl` and prints its SHA-256 fingerprint. With `--tls-cert`/`--tls-key`, an existing certificate is loaded. TLS wraps the raw TCP stream; the frame protocol is unchanged.
 
 ---
 
-## 3) Wire Protocol (frames)
+### Controller
 
-### 3.1 Frame layout
+The controller (`server/ctl.py`) is a `prompt_toolkit`-powered REPL. It does not maintain a persistent connection to the server — each REPL command opens a new short-lived TCP connection, sends one frame, reads one reply, and closes.
 
-```
-uint32_be   header_len
-bytes       header_json (UTF‑8, compact)
-bytes       payload (optional; exactly header["size"] bytes)
-```
+**Admin frame structure.** Every admin connection sends a single frame with `type: ADMIN`, `token: <admin-token>`, and an `action` field. The server dispatches on `action`. The controller merges the auth header and the action dict so the token is always present without being visible to the action handler.
 
-* The header is a JSON object. The sender sets `"size"` to the payload length (0 when there is no payload).
-* Every message carries a `type` field (e.g., `ADMIN`, `REGISTER`, `LIST_DIR`, `RESULT_EXEC`, `FILE`, `LOG`, ...).
-* Frame limits: header ≤ 64 KB, payload ≤ 256 MB.
-* File transfer frames (`FILE`) carry a `sha256` field in the header for integrity verification.
-* When TLS is enabled, the raw TCP stream is wrapped in a standard TLS session before framing begins; the frame protocol itself is unchanged.
+**Context.** The `use <id>` command sets a session-local `current_client` variable. Commands that accept `--client` fall back to this variable when the flag is omitted.
 
-### 3.2 Correlation with `req_id`
+**Autocomplete.** The REPL uses a custom `_HydrangeaCompleter` that completes command names at position 0 and agent IDs after `use`, `unuse`, and `--client`. The agent ID list is seeded from the startup probe and refreshed after every `clients` command.
 
-Orders that expect a direct response include a unique `req_id` (UUID hex). The client copies that value into the corresponding `RESULT_*` header. The server uses it to resolve the awaiting future for the originating admin connection.
+**TLS.** The controller connects over TLS when `--tls` is passed. `--tls-fingerprint` pins the server's leaf certificate by its SHA-256 digest (colons optional) and implies `--tls`. The fingerprint is verified manually — no CA chain validation is performed.
 
 ---
 
-## 4) Storage & Paths
+### Agent
 
-### 4.1 Server side
+The agent (`client/go/main.go`) is a single static Go binary. It dials the server, sends a `REGISTER` frame, and enters a blocking read loop. Orders arrive as frames; the agent executes them and sends back results. On disconnect, it reconnects with exponential backoff and jitter (2–5 s on error, 1–2 s on clean close).
 
-* Default destination for files **pulled** from a client is `server_storage/<client_id>/...` when the provided `save_as` is relative.
-* If `save_as` is **absolute** (e.g., `/tmp/out.bin`), the server writes **exactly there**.
-* A strict `safe_join()` check prevents directory traversal outside the server's storage root when using relative paths.
+**Build-time injection.** Six variables can be embedded at compile time via `-ldflags -X`:
 
-### 4.2 Client side
+| Variable | Default | Purpose |
+|---|---|---|
+| `DefaultServerHost` | `127.0.0.1` | Server IP or hostname |
+| `DefaultServerPort` | `9000` | Agent port to connect to |
+| `DefaultAuthToken` | `supersecret` | Agent auth token |
+| `DefaultClientID` | `""` | Agent identifier (falls back to hostname if empty) |
+| `DefaultTLSEnabled` | `false` | Enable TLS |
+| `DefaultTLSFingerprint` | `""` | Pin server cert SHA-256 (implies TLS) |
 
-* The client will:
-  * Allow **absolute paths** like `/etc/hosts` or `C:\Windows\...` — always resolved verbatim.
-  * Resolve **relative** paths against its configured `root` base (defaults are embedded at build time but can be overridden by flags at runtime).
-  * Create parent directories for `PUSH_FILE` writes when needed.
-  * Reject relative paths that would escape the root via `..` traversal.
-
----
-
-## 5) Build & Deployment (Go client)
-
-Hydrangea includes a builder that compiles the Go client from `./client/go` and **embeds** server defaults via Go linker flags:
-
-* **Embedded defaults (6 variables):** `DefaultServerHost`, `DefaultServerPort`, `DefaultAuthToken`, `DefaultClientID`, `DefaultTLSEnabled`, `DefaultTLSFingerprint`.
-* `DefaultClientID` left empty (or set to `"default-hydrangea-beacon"`) → the agent falls back to the machine hostname at runtime.
-* Build flags: `CGO_ENABLED=0` (fully static), `-trimpath` (reproducible / strip build paths).
-* Cross‑compile targets: `linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64` (configurable via `--os` and `--arch`).
-* Output binaries are named `hydrangea-client-<os>-<arch>[.exe]` in the chosen `--out` directory (default `./dist`).
-* The builder resolves `--out` to an absolute path **before** changing into the Go source directory, so relative `--out` paths always resolve against the caller's CWD.
-
-At runtime, the client accepts flags (`--server`, `--port`, `--auth-token`, `--client-id`, `--root`, `--tls`, `--tls-fingerprint`) to override any embedded defaults.
+All variables can be overridden by runtime flags.
 
 ---
 
-## 6) Health, Logs & Observability
+## Wire Protocol
 
-* The server writes to a standard log file (`hydrangea_server.log`) and keeps a 100-entry in-memory `MemoryHandler` ring buffer.
-* The controller's `server-status` command returns:
-  * `status` (running),
-  * `connected_agents` count,
-  * a tail of the last 10 `recent_logs` rendered in the TUI.
+All communication uses the same frame format across all three components:
+
+```
+┌──────────────┬────────────────────────┬──────────────────────────┐
+│ uint32 BE    │ header_json (UTF-8)     │ payload (optional)       │
+│ header_len   │ compact JSON object     │ exactly header["size"] B │
+└──────────────┴────────────────────────┴──────────────────────────┘
+```
+
+- `header_len` is a 4-byte big-endian unsigned integer.
+- The header is a compact UTF-8 JSON object. It always contains a `type` field.
+- When a payload is present, `header["size"]` must equal its byte length exactly.
+- **Limits:** header ≤ 64 KB, payload ≤ 256 MB.
+
+### Message types
+
+| Type | Direction | Description |
+|---|---|---|
+| `ADMIN` | Controller → Server | Admin connection handshake + action |
+| `REGISTER` | Agent → Server | Agent registration handshake |
+| `REGISTERED` | Server → Agent | Registration acknowledgement |
+| `PING` / `PONG` | Bidirectional | Keepalive or latency check |
+| `LIST_DIR` | Server → Agent | List a directory |
+| `RESULT_LIST_DIR` | Agent → Server | Directory listing result |
+| `EXEC` | Server → Agent | Execute a command |
+| `RESULT_EXEC` | Agent → Server | Command result (`rc`, `stdout`, `stderr`) |
+| `SESSION_INFO` | Server → Agent | Request session metadata |
+| `RESULT_SESSION_INFO` | Agent → Server | Session metadata response |
+| `PULL_FILE` | Server → Agent | Request a file from the agent |
+| `FILE` | Agent → Server | File payload (includes `sha256` in header) |
+| `PUSH_FILE` | Server → Agent | Send a file to the agent |
+| `LOG` | Agent → Server | Informational message from agent |
+| `REVERSE_SHELL` | Server → Agent | Trigger a reverse shell |
+| `PORT_FORWARD` | Server → Agent | Launch a Ligolo agent |
+| `QUEUED` | Server → Controller | Acknowledgement for fire-and-forget orders |
+| `ERROR` | Any | Error response |
+
+### Request correlation
+
+For commands that require a direct reply, the server generates a UUID `req_id` and injects it into the outgoing order frame. The agent copies `req_id` verbatim into the corresponding `RESULT_*` frame. The server resolves the awaiting future using this key. Fire-and-forget orders (e.g., `push`, `pull`, `list --no-wait`) do not use `req_id` — the server queues the order and immediately responds to the controller with `QUEUED`.
 
 ---
 
-## 7) Typical Flows (sequence diagrams)
+## Authentication
 
-### 7.1 `list` flow (default — waits for result)
+### Admin port
+
+The first frame on an admin connection must be of type `ADMIN` with the correct `token`. Token check comes before type check — a wrong token is rejected before the type is evaluated.
+
+### Agent ports
+
+The first frame on an agent connection must be of type `REGISTER` with a token present in the port's allowed set. By default, all ports share the global token set. When a port has an exclusive binding (added via `add-agent-token --port`), only tokens in that binding are accepted on that port.
+
+### Auth failure behavior
+
+Both auth failures and wrong-port rejections return an `ERROR` frame with a descriptive `error` field, close the connection, and log the event server-side.
+
+---
+
+## Storage & Path Resolution
+
+### Server side
+
+Files received from agents (`pull` results) are written to disk by the server:
+
+- If `save_as` is an **absolute path**, it is written verbatim at that location.
+- If `save_as` is a **relative path**, it is stored under `server_storage/<client_id>/` with `safe_join()` preventing directory traversal.
+
+### Agent side
+
+| Path type | Behavior |
+|---|---|
+| Absolute (`/etc/hosts`, `C:\Windows\...`) | Used verbatim |
+| Relative | Joined to the agent's root base |
+| Relative escaping root via `..` | Rejected with an error |
+
+---
+
+## Request Flow Examples
+
+### `exec` (blocking)
 
 ```
-Controller → Server: ADMIN {action:"list", target_id, path, wait:true, timeout:10}
-Server → Client:     LIST_DIR {path, req_id}
-Client → Server:     RESULT_LIST_DIR {req_id, entries_count} + JSON([{name,is_dir,bytes,mtime},...])
-Server → Controller: RESULT_LIST_DIR + JSON(entries)
-
-# With --no-wait: wait:false is sent, server returns QUEUED immediately
+Controller → Server  ADMIN {action:"exec", target_id, cmd, shell, timeout}
+Server → Agent       EXEC {cmd, shell, cwd, req_id, timeout}
+Agent → Server       RESULT_EXEC {req_id, rc} + JSON({rc, stdout, stderr})
+Server → Controller  RESULT_EXEC + JSON({rc, stdout, stderr})
 ```
 
-### 7.2 `pull` flow
+### `pull` (fire and forget)
 
 ```
-Controller → Server: ADMIN {action:"pull", target_id, src, dest}
-Server → Client:     PULL_FILE {src_path:src, save_as:dest}
-Client → Server:     FILE {src_path, save_as, sha256} + bytes
-Server:              writes to absolute dest OR server_storage/<client_id>/save_as
-Server → Controller: QUEUED {order:"pull", src, save_as}
+Controller → Server  ADMIN {action:"pull", target_id, src, dest}
+Server → Controller  QUEUED {order:"pull"}
+Server → Agent       PULL_FILE {src_path, save_as}          ← queued async
+Agent → Server       FILE {sha256, save_as} + bytes
+Server               writes file to disk
 ```
 
-### 7.3 `exec` flow
+### `list` with `--no-wait`
 
 ```
-Controller → Server: ADMIN {action:"exec", target_id, cmd, shell?, cwd?, timeout}
-Server → Client:     EXEC {cmd, shell, cwd, timeout, req_id}
-Client → Server:     RESULT_EXEC {rc, req_id} + JSON({rc,stdout,stderr})
-Server → Controller: RESULT_EXEC + JSON
+Controller → Server  ADMIN {action:"list", target_id, path, wait:false}
+Server → Controller  QUEUED {order:"list"}
+Server → Agent       LIST_DIR {path}                         ← queued async
+Agent → Server       RESULT_LIST_DIR {entries_count} + JSON
+Server               logs result; no reply to controller
 ```
 
-### 7.4 TLS startup flow
+### TLS startup
 
 ```
-Server started with --tls-auto:
-  Server: generates hydrangea.crt + hydrangea.key (RSA-2048, 10-year)
-  Server: prints SHA-256 fingerprint of the cert
+Server (--tls-auto):
+  generates hydrangea.crt + hydrangea.key (RSA-2048, self-signed)
+  prints SHA-256 fingerprint on startup banner
 
-Controller: poetry run hydrangea-ctl --tls --tls-fingerprint <printed fingerprint> ...
-  Connects with TLS; verifies server cert fingerprint before sending ADMIN frame.
+Controller:
+  connects with TLS, verifies fingerprint before sending ADMIN frame
 
-Agent built with: build-client --build-tls --build-tls-fingerprint <fingerprint>
-  Bakes DefaultTLSEnabled=true and DefaultTLSFingerprint into the binary.
-  At runtime, dialConn() wraps the TCP socket in TLS and pins the cert SHA-256.
+Agent (built with --build-tls-fingerprint):
+  DefaultTLSFingerprint baked in at compile time
+  at runtime, dialConn() wraps TCP in TLS, pins cert by SHA-256
 ```
+
+---
+
+## Health & Logging
+
+The server logs to both stdout and `hydrangea_server.log`. It also maintains a 100-entry in-memory ring buffer (`logging.handlers.MemoryHandler`) that the `server-status` admin action reads from, returning the last 10 entries. This gives the controller a live view of recent server activity without requiring direct access to the log file.
