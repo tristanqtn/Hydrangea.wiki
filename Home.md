@@ -42,8 +42,8 @@ All three components communicate over a shared **length-prefixed binary frame pr
 
 | Page | Description |
 |---|---|
-| [Installation](installation.md) | Requirements, setup, running each component |
-| [Architecture](architecture.md) | Wire protocol, auth model, request flows, storage |
-| [Controller](controller.md) | Full REPL command reference |
-| [Agents](agents.md) | Building, deploying, and operating Go agents |
-| [Nix](nix.md) | Reproducible cross-compilation with Nix |
+| [Installation](https://github.com/tristanqtn/Hydrangea/wiki/Installation) | Requirements, setup, running each component |
+| [Architecture](https://github.com/tristanqtn/Hydrangea/wiki/Architecture) | Wire protocol, auth model, request flows, storage |
+| [Controller](https://github.com/tristanqtn/Hydrangea/wiki/Controller) | Full REPL command reference |
+| [Agents](https://github.com/tristanqtn/Hydrangea/wiki/Agents) | Building, deploying, and operating Go agents |
+| [Nix](https://github.com/tristanqtn/Hydrangea/wiki/Nix) | Reproducible cross-compilation with Nix |
