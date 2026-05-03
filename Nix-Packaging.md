@@ -1,5 +1,3 @@
-# Nix
-
 Hydrangea provides a Nix flake that packages all three components: the Python server, the Python controller, and the Go agents. All packages are reproducible and hermetically built from the locked `flake.lock`.
 
 ---
