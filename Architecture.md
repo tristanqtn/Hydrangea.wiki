@@ -1,5 +1,3 @@
-# Architecture
-
 This page covers the internal design of Hydrangea C2: how the three components communicate, how authentication is enforced, how requests and results flow, and how storage is handled.
 
 ---
