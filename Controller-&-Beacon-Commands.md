@@ -80,11 +80,12 @@ List all currently connected clients.
 
 ## ping
 
-Send a PING to a client. The server queues the PING; there is no blocking wait for a PONG.
+Send a PING to a client and wait for the PONG. Displays the round-trip time in milliseconds.
 
 **Arguments**
 
 * `--client <id>` (optional) – Target client. Uses active context if omitted.
+* `--timeout <sec>` – How long to wait for PONG before giving up. Default: 5.
 
 **Examples**
 
@@ -92,30 +93,34 @@ Send a PING to a client. The server queues the PING; there is no blocking wait f
 >> ping --client laptop1
 >> use laptop1
 >> ping
+>> ping --timeout 2
 ```
+
+Output on success: `Pong from laptop1  (12 ms)`. Times out with an error if the client doesn't respond within the timeout.
 
 ---
 
 ## list
 
-List a directory on the client.
+List a directory on the client. Waits for the result and renders it by default.
 
 **Arguments**
 
 * `--client <id>` (optional)
 * `--path <p>` (default: `.`)
-* `--wait` – Block and display results immediately.
-* `--timeout <sec>` – Used with `--wait`. Default: 10.
+* `--no-wait` – Queue the order without blocking (result goes to server log only).
+* `--timeout <sec>` – How long to wait for the result. Default: 10.
 
 **Examples**
 
 ```
 >> list --client laptop1 --path /etc
->> list --wait --path /var/log
->> list --wait --path C:\Users --timeout 20
+>> list --path /var/log
+>> list --path C:\Users --timeout 30
+>> list --path /tmp --no-wait
 ```
 
-Without `--wait`, the order is queued and the controller returns `QUEUED` immediately. Results are written to the server log.
+With `--no-wait`, the order is queued and the controller returns `QUEUED` immediately. Results are written to the server log only.
 
 ---
 
@@ -200,7 +205,7 @@ Fetch system/session information from a client.
 >> session
 ```
 
-Returns: platform, OS, Go version, architecture, PID, username, hostname, cwd, root base, and executable path.
+Returns: platform, OS, Go version, architecture, PID, username, hostname, cwd, root base, and executable path. Default timeout is 10 s.
 
 ---
 
