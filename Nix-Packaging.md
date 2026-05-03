@@ -12,7 +12,7 @@ The Nix setup consists of:
 * **`flake.nix`** – Defines the project as a Nix flake exposing two build packages.
 * **`flake.lock`** – Pins `nixpkgs` and all transitive dependencies.
 * **`nix/mkClient.nix`** – Helper that wraps `buildGoModule` for a given cross-compilation target.
-
+s
 The flake is locked to `x86_64-linux` as the build host. Both Linux and Windows binaries can be built from this host.
 
 ---
