@@ -7,132 +7,83 @@ This ensures consistent, pinned toolchains and easy cross-compilation for differ
 
 ## Overview
 
-The Nix setup in this repository consists of:
+The Nix setup consists of:
 
-* **`flake.nix`** – Defines the project as a Nix flake, exposing build outputs for different systems.
-* **`flake.lock`** – Pin file that locks dependencies (`nixpkgs`, Go toolchains, etc.).
-* **`mkClient.nix`** – A helper function that wraps Go builds for the Hydrangea agents.
-* **`ci_cd.yaml`** – CI/CD configuration referencing the flake for automated builds.
+* **`flake.nix`** – Defines the project as a Nix flake exposing two build packages.
+* **`flake.lock`** – Pins `nixpkgs` and all transitive dependencies.
+* **`nix/mkClient.nix`** – Helper that wraps `buildGoModule` for a given cross-compilation target.
 
-Together, these files make it easy to build clients in a reproducible, declarative way.
+The flake is locked to `x86_64-linux` as the build host. Both Linux and Windows binaries can be built from this host.
 
 ---
 
 ## Prerequisites
 
-* Install **Nix** (>= 2.8) with flake support enabled:
+Install **Nix** (≥ 2.8) with flake support enabled:
 
-  ```bash
-  sh <(curl -L https://nixos.org/nix/install)
-  nix --version
-  ```
-* Enable flakes (if not already):
+```bash
+sh <(curl -L https://nixos.org/nix/install)
 
-  ```bash
-  mkdir -p ~/.config/nix
-  echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
-  ```
+# Enable flakes if not already
+mkdir -p ~/.config/nix
+echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
+```
 
 ---
 
 ## Build Clients
 
-To build the Go agents with pinned dependencies:
-
 ```bash
-# Build default client
-nix build .#client
+# Linux amd64 (statically linked ELF)
+nix build ".#hydrangea-client-linux"
 
-# Build for a specific system (example: Linux amd64)
-nix build .#client-x86_64-linux
-
-# Build for Windows amd64
-nix build .#client-x86_64-windows
+# Windows amd64 (PE executable)
+nix build ".#hydrangea-client-windows"
 ```
 
-The resulting binaries will be in `./result/bin/`.
+Output binaries appear under `./result/bin/` with version-stamped names:
+
+```
+result/bin/hydrangea-client-Linux64-0.1.0
+result/bin/hydrangea-client-Windows64-0.1.0.exe
+```
+
+The builds set `CGO_ENABLED=0` for fully static binaries and use the pinned Go toolchain from `nixpkgs`.
 
 ---
 
-## Cross Compilation
+## How It Works
 
-Thanks to Nix, you can cross-compile without changing your host environment.
+`mkClient.nix` wraps `pkgs.pkgsCross.<target>.buildGoModule`:
 
-Examples:
+| Nix package name | Cross target | Output |
+|---|---|---|
+| `hydrangea-client-linux` | `gnu64` (Linux x86-64 glibc) | `hydrangea-client-Linux64-<ver>` |
+| `hydrangea-client-windows` | `mingwW64` (Windows x86-64 MinGW) | `hydrangea-client-Windows64-<ver>.exe` |
 
-```bash
-# Linux ARM64 client
-nix build .#client-aarch64-linux
-
-# Windows ARM64 client
-nix build .#client-aarch64-windows
-```
-
-Each attribute in the flake corresponds to a pre-defined platform target, generated through `mkClient.nix`.
-
----
-
-## Development Shell
-
-You can also drop into a development environment with Go and all dependencies available:
+The `vendorHash` in `mkClient.nix` must be updated whenever `go.mod` / `go.sum` changes:
 
 ```bash
-nix develop
+# Get the new hash after updating dependencies
+nix build ".#hydrangea-client-linux" 2>&1 | grep 'got:'
+# Then update vendorHash in nix/mkClient.nix
 ```
-
-This spawns a shell where you can run Go commands (`go build`, `go test`, etc.) against the pinned toolchain.
 
 ---
 
 ## CI/CD Integration
 
-The provided **`ci_cd.yaml`** integrates with GitHub Actions (or other CI runners) to:
+The provided **`.github/workflows/ci_cd.yaml`** uses the Nix flake to:
 
-* Run builds for multiple platforms in parallel.
-* Ensure reproducible results using the flake lock.
-* Export artifacts (`.exe`, ELF binaries, etc.) for distribution.
-
----
-
-## Adding New Targets
-
-To extend packaging for additional platforms:
-
-1. Edit **`mkClient.nix`** and add a new system entry (`x86_64-darwin`, `aarch64-darwin`, etc.).
-2. Update **`flake.nix`** to expose the new target under `packages.<system>.client`.
-3. Re-lock dependencies:
-
-   ```bash
-   nix flake update
-   ```
-
----
-
-## Example: Build Matrix
-
-Typical usage:
-
-```bash
-# All default clients
-nix build .#clients
-
-# Specific one
-nix build .#client-x86_64-linux
-```
-
-This produces binaries like:
-
-```
-result/bin/client-x86_64-linux
-result/bin/client-x86_64-windows.exe
-result/bin/client-aarch64-linux
-```
+* Build both targets when files under `client/` change (or on pushes to `main` / version tags).
+* Produce reproducible artifacts using the locked `flake.lock`.
+* On tagged releases (`v*`), upload binaries and a `SHA256SUMS.txt` as a GitHub Release.
 
 ---
 
 ## Benefits of Nix Packaging
 
-* **Reproducibility** – Same build everywhere.
-* **Cross-compilation** – Build Windows clients on Linux without hassle.
-* **Isolation** – No pollution of system Go toolchains.
-* **CI-friendly** – Works seamlessly in GitHub Actions, GitLab CI, or local.
+* **Reproducibility** – Same output on every machine, every time.
+* **Cross-compilation** – Build Windows PE binaries from a Linux host without Wine or a VM.
+* **Isolation** – Does not pollute system Go toolchains.
+* **CI-friendly** – Works in GitHub Actions with `cachix/install-nix-action`.
