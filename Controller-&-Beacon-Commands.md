@@ -1,5 +1,3 @@
-# Controller — REPL Reference
-
 The controller (`hydrangea-ctl`) is an interactive REPL used to operate the server and issue orders to connected agents. Each command opens a short-lived admin TCP connection, sends one request, reads one reply, and closes. There is no persistent channel.
 
 ## Starting the Controller
