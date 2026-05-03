@@ -1,5 +1,3 @@
-# Agents
-
 The Hydrangea agent is a statically compiled Go binary. It dials the server on an agent port, registers with a `client_id` and auth token, then waits in a loop for orders. On disconnect it reconnects automatically with jitter.
 
 ---
